@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Morpion</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{--bg:#f4f6fa;--fg:#14202e;--card:#fff;--line:#8aa2ba;--x:#1f6feb;--o:#e8890c;--acc:#1f6feb;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1722;--fg:#e8eef6;--card:#182333;--line:#4a617a;--x:#4c9aff;--o:#ffb04c;--acc:#4c9aff}}
+:root[data-theme="dark"]{--bg:#0f1722;--fg:#e8eef6;--card:#182333;--line:#4a617a;--x:#4c9aff;--o:#ffb04c;--acc:#4c9aff}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,sans-serif}
+main{max-width:420px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:0 0 12px}
+.card{background:var(--card);border-radius:14px;padding:14px}
+input,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 12px;background:var(--card);color:var(--fg)}
+button.p{background:var(--acc);color:#fff;border-color:var(--acc)}
+.row{display:flex;gap:8px;margin-top:10px}.row input{flex:1;min-width:0}
+#st{font-weight:600;padding:10px 12px;border-radius:10px;background:var(--card);margin-bottom:12px;min-height:44px}
+#bd{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
+#bd button{aspect-ratio:1;font-size:56px;font-weight:700;line-height:1;padding:0;background:var(--card);border:0;border-radius:12px}
+#bd .X{color:var(--x)}#bd .O{color:var(--o)}
+#bd .w{outline:4px solid var(--acc)}
+</style></head><body><main>
+<h1>❌⭕ Morpion</h1>
+<div id="lobby" class="card">
+  <div>Les deux joueurs saisissent le même code de partie.</div>
+  <div class="row"><input id="code" maxlength="12" autocapitalize="none" aria-label="Code de partie"><button class="p" id="join">Rejoindre</button></div>
+  <div id="err" style="margin-top:8px"></div>
+</div>
+<div id="game" hidden>
+  <div id="st"></div>
+  <div id="bd"></div>
+  <div class="row" id="act" style="margin:0"></div>
+</div>
+</main>
+<script>
+// ---------- État du jeu ----------
+const LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+let board=Array(9).fill("");   // 9 cases : "", "X" ou "O"
+let mark="";                   // ma marque : l’hôte a X, l’invité a O
+let turnMark="X";              // à qui le tour
+let round=0, over=false, result="", winLine=[];
+let againMe=false, againOpp=false;
+const $=i=>document.getElementById(i);
+$("code").value=Math.random().toString(36).slice(2,6);
+
+// ---------- Règles ----------
+function findWinner(){
+  for(const l of LINES){
+    const [a,b,c]=l;
+    if(board[a]&&board[a]===board[b]&&board[a]===board[c]){winLine=l;return board[a]}
+  }
+  winLine=[];
+  return board.every(x=>x)?"nul":"";
+}
+function filled(b){return b.filter(x=>x).length}
+function play(i,m){
+  board[i]=m;
+  turnMark=m==="X"?"O":"X";
+  result=findWinner();
+  over=!!result;
+  render();
+}
+function clickCell(i){
+  if(over||lost||turnMark!==mark||board[i])return;
+  play(i,mark);
+  send({k:"move",i});
+}
+function checkAgain(){
+  if(!(againMe&&againOpp))return;
+  board=Array(9).fill("");winLine=[];
+  round++;
+  turnMark=round%2===0?"X":"O";   // on alterne celui qui commence
+  over=false;result="";againMe=againOpp=false;
+  render();
+}
+
+// ---------- Affichage ----------
+function status(){
+  if(lost)return "Connexion perdue, reconnexion…";
+  if(over){
+    if(againMe)return "En attente de l’adversaire…";
+    return result==="nul"?"Match nul.":result===mark?"Gagné ! 🎉":"Perdu…";
+  }
+  return turnMark===mark?"À toi de jouer ("+mark+")":"L’adversaire joue…";
+}
+function render(){
+  $("st").textContent=status();
+  const bd=$("bd");bd.innerHTML="";
+  board.forEach((v,i)=>{
+    const e=document.createElement("button");
+    e.textContent=v==="X"?"✕":v==="O"?"◯":"";
+    e.className=(v||"")+(winLine.includes(i)?" w":"");
+    e.setAttribute("aria-label","Case "+(i+1));
+    e.onclick=()=>clickCell(i);
+    bd.appendChild(e);
+  });
+  const a=$("act");a.innerHTML="";
+  if(over&&!againMe){
+    const b=document.createElement("button");
+    b.className="p";b.textContent="Rejouer";
+    b.onclick=()=>{againMe=true;send({k:"again"});checkAgain();render()};
+    a.appendChild(b);
+  }
+}
+
+// ---------- Messages reçus ----------
+function onData(d){
+  if(!d)return;
+  if(d.k==="move"&&!over&&!board[d.i]&&turnMark!==mark)play(d.i,turnMark);
+  if(d.k==="again"){againOpp=true;checkAgain()}
+  if(d.k==="sync"&&(d.round>round||(d.round===round&&filled(d.board)>filled(board)))){
+    board=d.board;turnMark=d.turnMark;round=d.round;
+    result=findWinner();over=!!result;render();
+  }
+}
+
+// ---------- Connexion (même principe que le touché-coulé) ----------
+let conn=null,me=null,hostId="",host=false,lost=false,started=false,wl=null;
+function send(d){if(conn&&conn.open)conn.send(d)}
+function sync(){send({k:"sync",board,turnMark,round})}
+function retry(){
+  if(host||!lost||(conn&&conn.open))return;
+  if(me.disconnected&&!me.destroyed)me.reconnect();
+  wire(me.connect(hostId));
+  setTimeout(retry,4000);
+}
+function wire(c){
+  conn=c;
+  const go=()=>{
+    if(c!==conn)return;
+    lost=false;
+    if(!started){started=true;mark=host?"X":"O";$("lobby").hidden=true;$("game").hidden=false}
+    sync();render();
+  };
+  c.open?go():c.on("open",go);
+  c.on("data",d=>{if(c===conn)onData(d)});
+  c.on("close",()=>{
+    if(c!==conn||!started)return;
+    lost=true;render();
+    if(!host)setTimeout(retry,1500);
+  });
+}
+async function keepAwake(){try{if(navigator.wakeLock)wl=await navigator.wakeLock.request("screen")}catch(e){}}
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState!=="visible"||!started)return;
+  keepAwake();
+  if(me&&me.disconnected&&!me.destroyed)me.reconnect();
+  if(lost)retry();
+});
+function start(code){
+  hostId="morpion-"+code.toLowerCase().replace(/[^a-z0-9]/g,"");
+  const err=$("err");
+  err.textContent="Connexion…";
+  const p=new Peer(hostId);
+  p.on("open",()=>{host=true;me=p;err.textContent="En attente de l’autre joueur (code : "+code+")…"});
+  p.on("connection",c=>{
+    if(conn&&!started){c.close();return}
+    const old=conn;wire(c);
+    if(old)try{old.close()}catch(e){}
+  });
+  p.on("disconnected",()=>{if(!p.destroyed)p.reconnect()});
+  p.on("error",e=>{
+    if(e.type==="unavailable-id"){
+      const g=new Peer();me=g;
+      g.on("open",()=>{host=false;wire(g.connect(hostId))});
+      g.on("disconnected",()=>{if(!g.destroyed)g.reconnect()});
+      g.on("error",x=>{if(!started)err.textContent="Erreur : "+x.type});
+    }else if(!started)err.textContent="Erreur : "+e.type;
+  });
+}
+$("join").onclick=()=>{const c=$("code").value.trim();if(c){keepAwake();start(c)}};
+</script></body></html>
