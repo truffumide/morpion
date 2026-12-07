@@ -155,6 +155,11 @@
             <div id="st"></div>
             <div id="bd"></div>
             <div class="row" id="act" style="margin:0"></div>
+            <div id="chat" class="card" style="margin-top:12px">
+                <div id="msgs" style="max-height:140px;overflow-y:auto;font-size:14px"></div>
+                <div class="row"><input id="msg" maxlength="140" placeholder="Message…" aria-label="Message"><button
+                        id="envoyer">Envoyer</button></div>
+            </div>
         </div>
     </main>
     <script>
@@ -238,6 +243,7 @@
                 board = d.board; turnMark = d.turnMark; round = d.round;
                 result = findWinner(); over = !!result; render();
             }
+            if (d.k === "chat") addMsg("Lui", String(d.t).slice(0, 140));
         }
 
         // ---------- Connexion (même principe que le touché-coulé) ----------
@@ -301,6 +307,21 @@
             const texte = "On joue au morpion ? Ouvre " + lien;
             location.href = "sms:" + $("tel").value.trim() + "?&body=" + encodeURIComponent(texte);
         };
+        function addMsg(who, text) {
+            const d = document.createElement("div");
+            d.textContent = who + " : " + text;
+            $("msgs").appendChild(d);
+            $("msgs").scrollTop = $("msgs").scrollHeight;
+        }
+        function sendMsg() {
+            const t = $("msg").value.trim().slice(0, 140);
+            if (!t) return;
+            addMsg("Moi", t);
+            send({k: "chat", t});
+            $("msg").value = "";
+        }
+        $("envoyer").onclick = sendMsg;
+        $("msg").onkeydown = e => {if (e.key === "Enter") sendMsg()};
     </script>
 </body>
 
